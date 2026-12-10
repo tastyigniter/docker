@@ -1,0 +1,152 @@
+name: Build images
+
+on:
+  schedule:
+    # Daily: pick up new TastyIgniter releases and rebuild edge.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Build this release even if its tag exists (e.g. 4.6.1)"
+        required: false
+      rebuild_all:
+        description: "Rebuild every release >= MIN_VERSION (base image security fixes)"
+        type: boolean
+        default: false
+      edge:
+        description: "Also build the edge tag from the 4.x branch"
+        type: boolean
+        default: false
+  pull_request:
+
+env:
+  IMAGE: tastyigniter/tastyigniter
+  # Oldest release that gets images. Older 4.x releases may not run on PHP 8.5.
+  MIN_VERSION: "4.6.0"
+  EDGE_CONSTRAINT: "4.x-dev"
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      push: ${{ steps.matrix.outputs.push }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: matrix
+        env:
+          FORCE_VERSION: ${{ inputs.version }}
+          REBUILD_ALL: ${{ inputs.rebuild_all }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # PRs build and smoke-test the edge constraint only; nothing is pushed.
+            matrix='{"include":[{"version":"${{ env.EDGE_CONSTRAINT }}","tags":"pr"}]}'
+            push=false
+          else
+            matrix="$(python3 .github/scripts/resolve-versions.py)"
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.edge }}" = "true" ]; then
+              matrix="$(echo "$matrix" | jq -c --arg v "$EDGE_CONSTRAINT" '.include += [{"version": $v, "tags": "edge"}]')"
+            fi
+            push=true
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "push=$push" >> "$GITHUB_OUTPUT"
+          echo "$matrix" | jq .
+
+  build:
+    needs: resolve
+    if: fromJSON(needs.resolve.outputs.matrix).include[0] != null
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    name: build ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build for smoke test (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          build-args: TASTYIGNITER_VERSION=${{ matrix.version }}
+          tags: ${{ env.IMAGE }}:local
+          cache-from: type=gha,scope=${{ matrix.version }}
+          cache-to: type=gha,scope=${{ matrix.version }},mode=max
+
+      - name: Smoke test
+        run: IMAGE_TAG=local .github/scripts/smoke-test.sh
+
+      - name: Image tags
+        if: needs.resolve.outputs.push == 'true'
+        id: tags
+        run: |
+          list=""
+          for t in $(echo "${{ matrix.tags }}" | tr ',' ' '); do
+            list="${list}docker.io/${IMAGE}:${t},ghcr.io/${IMAGE}:${t},"
+          done
+          echo "list=${list%,}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        if: needs.resolve.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        if: needs.resolve.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (amd64 + arm64)
+        if: needs.resolve.outputs.push == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          build-args: TASTYIGNITER_VERSION=${{ matrix.version }}
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.title=TastyIgniter
+            org.opencontainers.image.description=TastyIgniter restaurant ordering platform
+            org.opencontainers.image.version=${{ matrix.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.version }}
+          cache-to: type=gha,scope=${{ matrix.version }},mode=max
+
+  readme:
+    needs: [resolve, build]
+    if: needs.resolve.outputs.push == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE }}
+          short-description: Official TastyIgniter image (FrankenPHP, PHP 8.5)
+          readme-filepath: ./README.md

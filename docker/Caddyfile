@@ -1,0 +1,20 @@
+{
+	{$CADDY_GLOBAL_OPTIONS}
+
+	frankenphp {
+		{$FRANKENPHP_CONFIG}
+	}
+}
+
+# SERVER_NAME=:80            plain HTTP (behind a reverse proxy)
+# SERVER_NAME=shop.example   automatic HTTPS via Let's Encrypt
+{$SERVER_NAME::80} {
+	root * /app/public
+	encode zstd br gzip
+
+	{$CADDY_SERVER_EXTRA_DIRECTIVES}
+
+	# Classic mode only: no worker, because extensions installed from the
+	# admin change code at runtime.
+	php_server
+}

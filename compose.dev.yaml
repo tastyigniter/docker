@@ -1,0 +1,13 @@
+# Build the image locally instead of pulling it:
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+services:
+  web:
+    image: tastyigniter/tastyigniter:local
+    build:
+      context: .
+      args:
+        TASTYIGNITER_VERSION: ${TASTYIGNITER_VERSION:-4.6.1}
+  queue:
+    image: tastyigniter/tastyigniter:local
+  scheduler:
+    image: tastyigniter/tastyigniter:local
