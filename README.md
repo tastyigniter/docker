@@ -9,18 +9,21 @@ The official Docker image and Compose stack for [TastyIgniter](https://tastyigni
 
 ## Quick start
 
-```bash
-curl -O https://raw.githubusercontent.com/tastyigniter/docker/main/compose.yaml
-curl -o .env https://raw.githubusercontent.com/tastyigniter/docker/main/.env.example
-```
+1. Download the files:
 
-Edit `.env`: set `APP_URL`, the database passwords, and optionally the `TI_ADMIN_*` values. Then start it:
+   ```bash
+   curl -fsSL --remote-name-all "https://raw.githubusercontent.com/tastyigniter/docker/main/{compose.yaml,.env.example}" && mv .env.example .env
+   ```
 
-```bash
-docker compose up -d
-```
+2. In `.env`, set `APP_URL`, `DB_PASSWORD` and `DB_ROOT_PASSWORD`.
 
-On first start the `web` container installs TastyIgniter. With `TI_ADMIN_*` set, you can log in at `APP_URL/admin` straight away. Without them, open `APP_URL/admin` to create the admin account in the browser.
+3. Start it, then open `APP_URL/admin` to create your admin account:
+
+   ```bash
+   docker compose up -d
+   ```
+
+To skip the browser step, also set the `TI_ADMIN_*` values in `.env` before the first start.
 
 ## Services
 
