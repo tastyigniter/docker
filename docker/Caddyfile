@@ -14,7 +14,41 @@
 
 	{$CADDY_SERVER_EXTRA_DIRECTIVES}
 
+	# The rules below match TastyIgniter's public/.htaccess and .nginx.conf.
+	# Already covered by php_server: the index.php front controller, no
+	# directory listings, and passing the Authorization header to PHP.
+
+	# Remove a trailing slash unless the path is a real directory.
+	@trailingSlash {
+		path_regexp trailing ^(.+)/$
+		not file {path}
+	}
+	redir @trailingSlash {re.trailing.1}{?query} 301
+
+	# Dotfiles anywhere (.env, .htaccess, .git), except /.well-known/.
+	@dotfiles {
+		path_regexp /\.
+		not path /.well-known/*
+	}
+	handle @dotfiles {
+		respond 403
+	}
+
+	# Scripts under /storage/, so an uploaded file can never run.
+	@storageScripts path_regexp (?i)^/storage/.*\.(php\d*|phtml|phar|cgi|pl|py|asp|aspx|sh)$
+	handle @storageScripts {
+		respond 403
+	}
+
+	# Static files only, never PHP: a missing file is a plain 404.
+	@staticOnly path /storage/* /media/* /themes/*/assets/*
+	handle @staticOnly {
+		file_server
+	}
+
 	# Classic mode only: no worker, because extensions installed from the
 	# admin change code at runtime.
-	php_server
+	handle {
+		php_server
+	}
 }

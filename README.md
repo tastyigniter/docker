@@ -9,19 +9,31 @@ The official Docker image and Compose stack for [TastyIgniter](https://tastyigni
 
 ## Quick start
 
+Run the setup script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tastyigniter/docker/main/install.sh | sh
+```
+
+It asks for your domain, restaurant name and email, then creates a `tastyigniter/` folder holding `compose.yaml` and a `.env` with generated passwords and app key, and starts the stack. Open the printed URL and add `/admin` to create your admin account. Back up `tastyigniter/.env`.
+
+To skip the questions, set the answers first, for example `curl … | TI_DOMAIN=shop.example.com TI_SITE_NAME="My Restaurant" sh`. The top of [`install.sh`](install.sh) lists every option.
+
+### Manual setup
+
 1. Download the files:
 
-   ```bash
-   curl -fsSL --remote-name-all "https://raw.githubusercontent.com/tastyigniter/docker/main/{compose.yaml,.env.example}" && mv .env.example .env
-   ```
+```bash
+curl -fsSL --remote-name-all "https://raw.githubusercontent.com/tastyigniter/docker/main/{compose.yaml,.env.example}" && mv .env.example .env
+```
 
 2. In `.env`, set `APP_URL`, `DB_PASSWORD` and `DB_ROOT_PASSWORD`.
 
 3. Start it, then open `APP_URL/admin` to create your admin account:
 
-   ```bash
-   docker compose up -d
-   ```
+```bash
+docker compose up -d
+```
 
 To skip the browser step, also set the `TI_ADMIN_*` values in `.env` before the first start.
 
@@ -38,7 +50,16 @@ To skip the browser step, also set the `TI_ADMIN_*` values in `.env` before the 
 ## HTTPS
 
 - **Automatic**: set `SERVER_NAME=shop.example.com` and `APP_URL=https://shop.example.com`, and point DNS at the host. Caddy gets and renews the certificate; ports 80 and 443 must be reachable.
-- **Behind your own proxy**: keep `SERVER_NAME=:80`, change `HTTP_PORT` if needed, and terminate TLS at the proxy.
+- **Behind your own proxy**: keep `SERVER_NAME=:80`, change `HTTP_PORT` if needed, and terminate TLS at the proxy. Set `APP_URL` to the public `https://` address, then trust the proxy in `.env`:
+
+  ```dotenv
+  TRUSTED_PROXIES=*
+  SESSION_SECURE_COOKIE=true
+  ```
+
+  `TRUSTED_PROXIES` lets TastyIgniter read the proxy's `X-Forwarded-*` headers, so it sees each visitor's real IP (for login rate limits and logs) and knows the request was HTTPS. Use `*` only when the container's port is reachable through the proxy alone; otherwise list the proxy's IPs or CIDR ranges, comma-separated. `SESSION_SECURE_COOKIE` sends the session cookie over HTTPS only.
+
+  `TRUSTED_PROXIES` is read by `config/trustedproxy.php`, which the image adds to new installs. An install first started from an older image doesn't have that file; copy it in from this repo's `docker/trustedproxy.php` to use the setting.
 
 ## Configuration
 

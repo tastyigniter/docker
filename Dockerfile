@@ -39,7 +39,15 @@ ENV COMPOSER_ALLOW_SUPERUSER=1
 RUN composer create-project "tastyigniter/tastyigniter:${TASTYIGNITER_VERSION}" /opt/tastyigniter-dist \
         --prefer-dist --no-interaction --no-scripts --no-progress \
     && cd /opt/tastyigniter-dist \
-    && rm -f .env \
+    && rm -f .env
+
+# TRUSTED_PROXIES support, unless the skeleton ships its own trustedproxy config.
+COPY docker/trustedproxy.php /tmp/trustedproxy.php
+RUN cd /opt/tastyigniter-dist \
+    && { [ -e config/trustedproxy.php ] \
+        && echo "Skeleton has config/trustedproxy.php; keeping it" \
+        || cp /tmp/trustedproxy.php config/trustedproxy.php; } \
+    && rm /tmp/trustedproxy.php \
     && composer dump-autoload --optimize --no-interaction \
     && composer clear-cache
 
