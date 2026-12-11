@@ -35,7 +35,7 @@ fi
 role="${1:-web}"
 
 case "$role" in
-    web|queue|scheduler) ;;
+    web|queue|scheduler) echo "$role" > /tmp/tastyigniter-role ;;
     *) exec "$@" ;;  # e.g. `docker compose run web php artisan ...`
 esac
 

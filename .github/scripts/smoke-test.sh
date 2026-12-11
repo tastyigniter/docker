@@ -91,7 +91,14 @@ done
 echo "OK  restart keeps the existing install"
 
 for svc in queue scheduler; do
-    [ "$(docker inspect -f '{{.State.Running}}' "$(compose ps -q "$svc")")" = "true" ] || { echo "$svc is not running"; exit 1; }
+    health=""
+    for _ in $(seq 1 30); do
+        health="$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q "$svc")")"
+        [ "$health" = "healthy" ] && break
+        sleep 2
+    done
+    [ "$health" = "healthy" ] || { echo "$svc is $health"; exit 1; }
+    echo "OK  $svc is healthy"
 done
 
 echo "Smoke test passed."

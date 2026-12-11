@@ -60,12 +60,13 @@ ENV TASTYIGNITER_VERSION=${TASTYIGNITER_VERSION} \
 COPY --from=dist --chown=www-data:www-data /opt/tastyigniter-dist /opt/tastyigniter-dist
 COPY docker/Caddyfile /etc/frankenphp/Caddyfile
 COPY docker/entrypoint.sh /usr/local/bin/tastyigniter-entrypoint
+COPY docker/healthcheck.sh /usr/local/bin/tastyigniter-healthcheck
 COPY docker/install.php docker/wait-for-db.php /usr/local/lib/tastyigniter/
 
 # Run as www-data: allow binding 80/443, own the Caddy state dirs and /app.
 # /app is emptied (the base image ships a placeholder) so a fresh volume
 # is seeded from the dist copy on first boot.
-RUN chmod +x /usr/local/bin/tastyigniter-entrypoint \
+RUN chmod +x /usr/local/bin/tastyigniter-entrypoint /usr/local/bin/tastyigniter-healthcheck \
     && setcap CAP_NET_BIND_SERVICE=+eip /usr/local/bin/frankenphp \
     && rm -rf /app && mkdir -p /app /data/caddy /config/caddy \
     && chown -R www-data:www-data /app /data /config
@@ -77,7 +78,7 @@ VOLUME ["/app"]
 EXPOSE 80 443 443/udp
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=5 \
-    CMD php -r 'exit(@file_get_contents("http://127.0.0.1:2019/config/") === false ? 1 : 0);'
+    CMD ["tastyigniter-healthcheck"]
 
 STOPSIGNAL SIGTERM
 
