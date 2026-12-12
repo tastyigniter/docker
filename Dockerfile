@@ -42,6 +42,7 @@ RUN composer create-project "tastyigniter/tastyigniter:${TASTYIGNITER_VERSION}" 
     && rm -f .env
 
 # TRUSTED_PROXIES support, unless the skeleton ships its own trustedproxy config.
+# Then publish the core and theme assets, which --no-scripts above skipped.
 COPY docker/trustedproxy.php /tmp/trustedproxy.php
 RUN cd /opt/tastyigniter-dist \
     && { [ -e config/trustedproxy.php ] \
@@ -49,6 +50,7 @@ RUN cd /opt/tastyigniter-dist \
         || cp /tmp/trustedproxy.php config/trustedproxy.php; } \
     && rm /tmp/trustedproxy.php \
     && composer dump-autoload --optimize --no-interaction \
+    && php artisan vendor:publish --tag=laravel-assets --force --no-interaction \
     && composer clear-cache
 
 # ---------------------------------------------------------------------------
