@@ -15,7 +15,7 @@ Run the setup script:
 curl -fsSL https://raw.githubusercontent.com/tastyigniter/docker/main/install.sh | sh
 ```
 
-It asks for your domain, restaurant name and email, then creates a `tastyigniter/` folder holding `compose.yaml` and a `.env` with generated passwords and app key, and starts the stack. Open the printed URL and add `/admin` to create your admin account. Back up `tastyigniter/.env`.
+It asks for your domain (or whether your own reverse proxy handles HTTPS), restaurant name and email, then creates a `tastyigniter/` folder holding `compose.yaml` and a `.env` with generated passwords and app key, and starts the stack. Open the printed URL and add `/admin` to create your admin account. Back up `tastyigniter/.env`.
 
 To skip the questions, set the answers first, for example `curl … | TI_DOMAIN=shop.example.com TI_SITE_NAME="My Restaurant" sh`. The top of [`install.sh`](install.sh) lists every option.
 
@@ -50,16 +50,55 @@ To skip the browser step, also set the `TI_ADMIN_*` values in `.env` before the 
 ## HTTPS
 
 - **Automatic**: set `SERVER_NAME=shop.example.com` and `APP_URL=https://shop.example.com`, and point DNS at the host. Caddy gets and renews the certificate; ports 80 and 443 must be reachable.
-- **Behind your own proxy**: keep `SERVER_NAME=:80`, change `HTTP_PORT` if needed, and terminate TLS at the proxy. Set `APP_URL` to the public `https://` address, then trust the proxy in `.env`:
+- **Behind your own proxy** (Nginx Proxy Manager, Traefik, Nginx and so on): the proxy handles HTTPS and the container serves plain HTTP. See [Behind your own reverse proxy](#behind-your-own-reverse-proxy).
 
-  ```dotenv
-  TRUSTED_PROXIES=*
-  SESSION_SECURE_COOKIE=true
-  ```
+### Behind your own reverse proxy
 
-  `TRUSTED_PROXIES` lets TastyIgniter read the proxy's `X-Forwarded-*` headers, so it sees each visitor's real IP (for login rate limits and logs) and knows the request was HTTPS. Use `*` only when the container's port is reachable through the proxy alone; otherwise list the proxy's IPs or CIDR ranges, comma-separated. `SESSION_SECURE_COOKIE` sends the session cookie over HTTPS only.
+The setup script does this for you: answer `y` to the reverse proxy question, or run it with `TI_PROXY=y TI_URL=https://shop.example.com`. Add `TI_PROXY_NETWORK=<network>` to join the proxy's Docker network.
 
-  `TRUSTED_PROXIES` is read by `config/trustedproxy.php`, which the image adds to new installs. An install first started from an older image doesn't have that file; copy it in from this repo's `docker/trustedproxy.php` to use the setting.
+To set it up by hand, set these in `.env`:
+
+```dotenv
+SERVER_NAME=:80
+APP_URL=https://shop.example.com
+TRUSTED_PROXIES=PRIVATE_SUBNETS
+SESSION_SECURE_COOKIE=true
+```
+
+- `SERVER_NAME=:80` serves plain HTTP: no certificates and no redirect to HTTPS.
+- `APP_URL` is the public `https://` address, so links and redirects use HTTPS.
+- `TRUSTED_PROXIES` lets TastyIgniter read the proxy's `X-Forwarded-*` headers, so it sees each visitor's real IP (for login rate limits and logs) and knows the request was HTTPS. `PRIVATE_SUBNETS` trusts proxies on private addresses, such as a proxy container on the same host. You can also list the proxy's IPs or CIDR ranges, comma-separated, or use `*` when the container's port is reachable through the proxy alone.
+- `SESSION_SECURE_COOKIE` sends the session cookie over HTTPS only.
+
+`compose.yaml` publishes ports 80 and 443, which your proxy probably uses already. Add a `compose.override.yaml` next to it; Docker Compose (2.24.4 or newer) reads it automatically. Pick one:
+
+**Join the proxy's Docker network** (recommended when the proxy runs in Docker). No ports are published, and the proxy forwards to `http://tastyigniter-web:80`. Replace `npm_default` with your proxy's network, from `docker network ls`:
+
+```yaml
+services:
+  web:
+    ports: !reset []
+    networks:
+      default:
+      proxy:
+        aliases: [tastyigniter-web]
+
+networks:
+  proxy:
+    name: npm_default
+    external: true
+```
+
+**Publish plain HTTP on a host port.** Set `HTTP_PORT=8080` in `.env`, and forward the proxy to `http://<server IP>:8080`. If the proxy runs in Docker, `127.0.0.1` is the proxy's own container, so use the server's IP.
+
+```yaml
+services:
+  web:
+    ports: !override
+      - "${HTTP_PORT:-8080}:80"
+```
+
+`TRUSTED_PROXIES` is read by `config/trustedproxy.php`, which the image adds to new installs. An install first started from an older image doesn't have that file; copy it in from this repo's `docker/trustedproxy.php` to use the setting.
 
 ## Configuration
 
